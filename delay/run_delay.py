@@ -107,10 +107,10 @@ def main():
     segments["mean_delay_min_per_trip"] = np.where(
         segments["n_trips"] > 0, segments["total_delay_min"] / segments["n_trips"], np.nan
     )
-    segments["mean_delay_min_per_trip_per_km"] = (
-        segments["mean_delay_min_per_trip"] / (segments["segment_length_m"] / 1000)
+    segments["mean_delay_min_per_trip_per_mi"] = (
+        segments["mean_delay_min_per_trip"] / (segments["segment_length_m"] / 1609.344)
     )
-    segments.loc[segments["n_trips"] == 0, "mean_delay_min_per_trip_per_km"] = np.nan
+    segments.loc[segments["n_trips"] == 0, "mean_delay_min_per_trip_per_mi"] = np.nan
 
     # Line totals count all corridor delay belonging to eligible trips,
     # including shared-section delay for trips identified as K or M.
@@ -125,19 +125,19 @@ def main():
         if t.empty:
             continue
         total_min = e["duration_s"].sum() / 60
-        exposure_km = t["exposure_distance_m"].sum() / 1000
+        exposure_mi = t["exposure_distance_m"].sum() / 1609.344
         n_with_delay = e.loc[e["duration_s"] > 0, "trip_id"].nunique()
         line_rows.append({
             "line": label,
             "n_trips": len(t),
-            "total_observed_km": exposure_km,
-            "mean_observed_km_per_trip": exposure_km / len(t),
+            "total_observed_mi": exposure_mi,
+            "mean_observed_mi_per_trip": exposure_mi / len(t),
             "n_delay_periods": len(e),
             "n_trips_with_delay": n_with_delay,
             "pct_trips_with_delay": 100 * n_with_delay / len(t),
             "total_delay_min": total_min,
             "mean_delay_min_per_trip": total_min / len(t),
-            "mean_delay_min_per_trip_per_km": total_min / exposure_km if exposure_km else np.nan,
+            "mean_delay_min_per_trip_per_mi": total_min / exposure_mi if exposure_mi else np.nan,
         })
     line_summary = pd.DataFrame(line_rows)
 
@@ -165,7 +165,7 @@ def main():
         "line", "segment_m", "segment_end_m", "segment_length_m",
         "start_latitude", "start_longitude", "end_latitude", "end_longitude",
         "n_trips", "n_delay_periods", "total_delay_min",
-        "mean_delay_min_per_trip", "mean_delay_min_per_trip_per_km",
+        "mean_delay_min_per_trip", "mean_delay_min_per_trip_per_mi",
     ]].copy()
     public_segments.to_csv(md.OUTPUT_DIR / "delay_by_segment.csv", index=False)
     line_summary.to_csv(md.OUTPUT_DIR / "delay_by_line.csv", index=False)

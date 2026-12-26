@@ -12,7 +12,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import Patch
-from PIL import Image
+from PIL import Image, ImageEnhance, ImageOps
 import numpy as np
 import pandas as pd
 
@@ -21,12 +21,12 @@ import muni_delay as md
 
 MIN_MAP_TRIPS = 3
 RATE_BINS = [
-    (0.5, "#fff3b0", "0–0.5"),
-    (1.0, "#fed976", "0.5–1"),
-    (1.5, "#feb24c", "1–1.5"),
-    (2.5, "#fd8d3c", "1.5–2.5"),
-    (4.0, "#f03b20", "2.5–4"),
-    (np.inf, "#bd0026", ">4"),
+    (1.0, "#fff3b0", "0–1"),
+    (2.0, "#fed976", "1–2"),
+    (3.0, "#feb24c", "2–3"),
+    (5.0, "#fd8d3c", "3–5"),
+    (8.0, "#f03b20", "5–8"),
+    (np.inf, "#bd0026", ">8"),
 ]
 ZERO_COLOR = "#d9d9d9"
 
@@ -48,36 +48,50 @@ def _tile_coords(lon, lat, zoom):
     return x, y
 
 
-def fetch_base_tiles(seg, zoom):
-    """Fetch and cache the OSM tiles covering the corridor, returning stitched pixels."""
-    cache = md.ROOT / "inputdata" / "map_tiles" / "osm" / str(zoom)
+def _mute_tile(tile):
+    """Make the standard OSM basemap quieter behind the data."""
+    gray = ImageOps.grayscale(tile)
+    gray = ImageEnhance.Contrast(gray).enhance(0.72)
+    gray = ImageEnhance.Brightness(gray).enhance(1.12)
+    rgb = Image.merge("RGB", (gray, gray, gray))
+    return Image.blend(rgb, Image.new("RGB", tile.size, (250, 249, 245)), 0.28)
+
+
+def fetch_base_tiles(seg, zoom, west_pad=1):
+    """Fetch and cache muted OpenStreetMap tiles covering the corridor."""
+    raw_cache = md.ROOT / "inputdata" / "map_tiles" / "osm" / str(zoom)
+    cache = md.ROOT / "inputdata" / "map_tiles" / "osm_muted" / str(zoom)
+    raw_cache.mkdir(parents=True, exist_ok=True)
     cache.mkdir(parents=True, exist_ok=True)
+    tile_size = 256
     xs, ys = [], []
     for row in seg.itertuples():
         for lon, lat in [(row.start_longitude, row.start_latitude), (row.end_longitude, row.end_latitude)]:
             x, y = _tile_coords(lon, lat, zoom)
             xs.append(int(math.floor(x)))
             ys.append(int(math.floor(y)))
-    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    x0, x1, y0, y1 = min(xs) - west_pad, max(xs), min(ys), max(ys)
 
     tile_arrays = {}
     try:
         for x in range(x0, x1 + 1):
             for y in range(y0, y1 + 1):
-                path = cache / f"{x}_{y}.png"
-                if not path.exists():
+                raw_path = raw_cache / f"{x}_{y}.png"
+                if not raw_path.exists():
                     url = f"https://tile.openstreetmap.org/{zoom}/{x}/{y}.png"
                     req = urllib.request.Request(url, headers={"User-Agent": "accelerometers-delay-map/1.0"})
                     with urllib.request.urlopen(req, timeout=20) as response:
-                        path.write_bytes(response.read())
-                tile_arrays[(x, y)] = Image.open(path).convert("RGB")
+                        raw_path.write_bytes(response.read())
+                muted = _mute_tile(Image.open(raw_path).convert("RGB").resize((tile_size, tile_size)))
+                muted.save(cache / f"{x}_{y}.png")
+                tile_arrays[(x, y)] = muted
     except Exception as exc:
         print(f"Basemap unavailable: {exc}")
         return None
 
-    stitched = Image.new("RGB", (256 * (x1 - x0 + 1), 256 * (y1 - y0 + 1)))
+    stitched = Image.new("RGB", (tile_size * (x1 - x0 + 1), tile_size * (y1 - y0 + 1)))
     for (x, y), tile in tile_arrays.items():
-        stitched.paste(tile, (256 * (x - x0), 256 * (y - y0)))
+        stitched.paste(tile, (tile_size * (x - x0), tile_size * (y - y0)))
 
     def tile_lat(y):
         return math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / (2 ** zoom)))))
@@ -117,11 +131,17 @@ def plot_summary(line, durations):
             continue
         ax.step(d, np.arange(1, len(d) + 1) / len(d), where="post", color=colors[label],
                 label=f"{label} (n={len(d)})", linewidth=1.8)
-    ax.set_xlim(0, 180)
+    x_max = 5
+    ax.set_xlim(0, x_max)
     ax.set_ylim(0, 1.02)
+    ax.set_xticks(np.arange(0, x_max + 1, 1))
     ax.set_xlabel("Slow-period duration (minutes)")
     ax.set_ylabel("Cumulative share of periods")
     ax.set_title("B. Duration of low-speed periods")
+    n_above = int((durations["duration_min"] > x_max).sum())
+    if n_above:
+        ax.text(0.98, 0.12, f"{n_above} period(s) longer than {x_max} min not shown",
+                transform=ax.transAxes, ha="right", fontsize=8, color="#555555")
     ax.legend(frameon=False, fontsize=8)
     ax.grid(axis="y", alpha=0.2)
     for ax in axes:
@@ -136,22 +156,28 @@ def plot_summary(line, durations):
 
 
 def plot_static_map(seg):
-    fig, ax = plt.subplots(figsize=(6.2, 8.2))
+    fig, ax = plt.subplots(figsize=(7.4, 7.4))
     # Use local metres so the corridor has a true geographic aspect.
     def xy(lon, lat):
         return (lon - md.ORIGIN_LON) * md.M_LON, (lat - md.ORIGIN_LAT) * md.M_LAT
 
-    base = fetch_base_tiles(seg, 15)
+    base = fetch_base_tiles(seg, 15, west_pad=1)
     if base is not None:
         left, bottom = xy(base["left"], base["bottom"])
         right, top = xy(base["right"], base["top"])
         ax.imshow(base["image"], extent=[left, right, bottom, top], origin="upper", zorder=0)
 
+    route_x, route_y = [], []
     for row in seg.itertuples():
         x0, y0 = xy(row.start_longitude, row.start_latitude)
         x1, y1 = xy(row.end_longitude, row.end_latitude)
-        ax.plot([x0, x1], [y0, y1], color=rate_color(row.mean_delay_min_per_trip_per_km),
+        route_x.extend([x0, x1])
+        route_y.extend([y0, y1])
+        ax.plot([x0, x1], [y0, y1], color=rate_color(row.mean_delay_min_per_trip_per_mi),
                 linewidth=7, solid_capstyle="butt", zorder=2)
+    # Extra room west keeps 19th Avenue comfortably inside the frame.
+    ax.set_xlim(min(route_x) - 1000, max(route_x) + 250)
+    ax.set_ylim(min(route_y) - 350, max(route_y) + 350)
     smoothed = seg.loc[seg["n_trips"] >= MIN_MAP_TRIPS]
     for name, offset in [("K", (-700, 150)), ("M", (-700, -350)), ("M/K shared", (450, 0))]:
         d = smoothed.loc[smoothed["line"] == name]
@@ -184,7 +210,7 @@ def plot_static_map(seg):
 
     handles = [Patch(facecolor=ZERO_COLOR, label="0")]
     handles += [Patch(facecolor=color, label=label) for _, color, label in RATE_BINS]
-    ax.legend(handles=handles, title="Minutes per trip per km", loc="lower right",
+    ax.legend(handles=handles, title="Minutes per trip per mile", loc="lower right",
               frameon=True, fontsize=8, title_fontsize=8)
     ax.set_aspect("equal")
     ax.set_xticks([])
@@ -195,7 +221,7 @@ def plot_static_map(seg):
     ax.text(0.01, 0.01, "Segments with fewer than 3 observed trips are not drawn.",
             transform=ax.transAxes, fontsize=7, color="#444444",
             bbox=dict(facecolor="white", alpha=0.7, edgecolor="none", pad=1.5))
-    ax.text(0.99, 0.01, "© OpenStreetMap contributors", ha="right", va="bottom",
+    ax.text(0.99, 0.995, "© OpenStreetMap contributors", ha="right", va="top",
             transform=ax.transAxes, fontsize=6, color="#333333",
             bbox=dict(facecolor="white", alpha=0.7, edgecolor="none", pad=1.5))
     fig.subplots_adjust(left=0.02, right=0.98, top=0.94, bottom=0.02)
@@ -216,22 +242,26 @@ def plot_html_map(seg):
             "trips": int(row.n_trips),
             "periods": int(row.n_delay_periods),
             "mean": round(float(row.mean_delay_min_per_trip), 3),
-            "rate": round(float(row.mean_delay_min_per_trip_per_km), 2),
-            "color": rate_color(row.mean_delay_min_per_trip_per_km),
+            "rate": round(float(row.mean_delay_min_per_trip_per_mi), 2),
+            "color": rate_color(row.mean_delay_min_per_trip_per_mi),
         })
     stations = [
         {"name": "Balboa Park", "lat": 37.7218, "lon": -122.4474},
         {"name": "City College", "lat": 37.7230, "lon": -122.4514},
         {"name": "West Portal", "lat": 37.74145, "lon": -122.46537},
     ]
-    base = fetch_base_tiles(seg, 14)
+    base = fetch_base_tiles(seg, 14, west_pad=1)
+    lon_min = pd.concat([seg["start_longitude"], seg["end_longitude"]]).min()
+    lon_max = pd.concat([seg["start_longitude"], seg["end_longitude"]]).max()
+    lat_min = pd.concat([seg["start_latitude"], seg["end_latitude"]]).min()
+    lat_max = pd.concat([seg["start_latitude"], seg["end_latitude"]]).max()
+    center = [(lat_min + lat_max) / 2, (lon_min + lon_max) / 2 - 0.0025]
     if base is not None:
         tiles = {}
         for y in range(base["y0"], base["y1"] + 1):
             for x in range(base["x0"], base["x1"] + 1):
                 data = (base["cache"] / f"{x}_{y}.png").read_bytes()
                 tiles[f"{base['zoom']}/{x}/{y}"] = "data:image/png;base64," + base64.b64encode(data).decode()
-        center = [(base["top"] + base["bottom"]) / 2, (base["left"] + base["right"]) / 2]
         tile_setup = f"""
 const baseTiles = {json.dumps(tiles)};
 const EmbeddedTiles = L.TileLayer.extend({{
@@ -245,7 +275,7 @@ new EmbeddedTiles('', {{attribution: '&copy; <a href="https://www.openstreetmap.
         tile_setup = """
 const map = L.map('map');
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  maxZoom: 19,
+  maxZoom: 19, className: 'muted-tiles',
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
 }).addTo(map);
 """
@@ -255,7 +285,7 @@ if (lines.length) map.fitBounds(L.featureGroup(lines).getBounds().pad(0.12));
 """
     css = (Path(__file__).resolve().parent / "assets" / "leaflet.css").read_text()
     js = (Path(__file__).resolve().parent / "assets" / "leaflet.js").read_text()
-    legend = '<div class="legend"><b>Minutes per trip per km</b><br>'
+    legend = '<div class="legend"><b>Minutes per trip per mile</b><br>'
     legend += f'<span class="swatch" style="background:{ZERO_COLOR}"></span>0<br>'
     for _, color, label in RATE_BINS:
         legend += f'<span class="swatch" style="background:{color}"></span>{label}<br>'
@@ -279,13 +309,14 @@ html, body {{ height: 100%; margin: 0; font-family: -apple-system, BlinkMacSyste
            padding: 9px 12px; border-radius: 5px; box-shadow: 0 1px 5px rgba(0,0,0,.25); font-size: 11px; line-height: 1.4; }}
 .swatch {{ display: inline-block; width: 16px; height: 10px; margin-right: 6px; vertical-align: middle; }}
 .leaflet-popup-content {{ font-size: 12px; line-height: 1.45; }}
+.muted-tiles {{ filter: grayscale(0.9) brightness(1.08) contrast(0.82); }}
 </style>
 </head>
 <body>
 <div id="map"></div>
 <div class="title">
   <h1>Muni K and M: routine low-speed delay</h1>
-  <p>Average minutes per trip in each {md.SEGMENT_LENGTH} m segment, per km.
+  <p>Average minutes per trip in each {md.SEGMENT_LENGTH} m segment, per mile.
      Slow periods are longer than {md.MIN_SLOW_SECONDS} s below 1 mph.
      Click a segment for counts.</p>
 </div>
@@ -302,7 +333,7 @@ for (const s of segments) {{
     `<b>${{s.line}}</b><br>${{s.start_m}}–${{s.end_m}} m from Balboa Park<br>` +
     `${{s.trips}} observed trips; ${{s.periods}} slow periods<br>` +
     `${{s.mean.toFixed(2)}} min per trip in this segment<br>` +
-    `${{s.rate.toFixed(2)}} min per trip per km`
+    `${{s.rate.toFixed(2)}} min per trip per mile`
   );
   lines.push(line);
 }}

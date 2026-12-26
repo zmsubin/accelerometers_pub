@@ -53,7 +53,7 @@ python delay/run_delay.py
 python delay/plot_delay.py
 ```
 
-The plotting script caches OpenStreetMap tiles under `inputdata/map_tiles/` and embeds them in the HTML map, so the resulting map is self-contained.
+The plotting script caches muted OpenStreetMap tiles under `inputdata/map_tiles/` and embeds them in the HTML map, so the resulting map is self-contained.
 
 ### Outputs
 
@@ -61,10 +61,10 @@ All outputs are written to `outputdata/delay/`.
 
 - `delay_periods_internal.csv`: one row per detected slow period, with dummy trip ID, UTC timestamp, latitude, longitude, duration, assigned line and segment, and quality flags. This file contains timestamps and is not for publication.
 - `trip_coverage_internal.csv`: exposure and route-assignment diagnostics by dummy trip ID. Also internal.
-- `delay_by_segment.csv`: public aggregate table with observed trip counts, average delay per trip, and delay per trip per kilometre for each 100 m segment. It contains no dates, timestamps, trip IDs, or filenames.
+- `delay_by_segment.csv`: public aggregate table with observed trip counts, average delay per trip, and delay per trip per mile for each 100 m segment. It contains no dates, timestamps, trip IDs, or filenames.
 - `delay_by_line.csv`: public line-level averages and observed exposure.
 - `delay_period_durations.csv`: public duration distribution without timestamps, locations, or trip IDs.
-- `delay_map.html`: interactive OpenStreetMap map of the public segment aggregates.
+- `delay_map.html`: interactive map of the public segment aggregates on a muted OpenStreetMap background.
 - `delay_map.svg` and `delay_summary.svg`: static map and summary figures for a writeup.
 
 The plotting script reads only the public aggregate tables. Maps omit segments with fewer than three observed trips. Missing-speed recordings and the shared-section line attribution remain the main limitations; threshold and map-resolution constants are near the top of `delay/muni_delay.py` and `delay/run_delay.py`.
