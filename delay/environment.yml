@@ -1,0 +1,14 @@
+# Conda environment for the delay/ pipeline.
+# Assisted by DeepSeek Flash Latest (TEE) via OpenRouter, running in OpenCode 2.6.7.
+# Create with: conda env create -f delay/environment.yml
+# Activate with: conda activate muni-delay
+name: muni-delay
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.14.10
+  - pandas=3.1.2
+  - numpy=2.5.5
+  - matplotlib=3.11.2
+  - pillow=13.0.0
