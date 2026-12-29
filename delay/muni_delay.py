@@ -12,6 +12,7 @@ GTFS_DIR = ROOT / "inputdata" / "gtfs" / "current"
 OUTPUT_DIR = ROOT / "outputdata" / "delay"
 
 # Location.speed is m/s; one mile per hour is 0.44704 m/s.
+# Distances are in m unless otherwise noted.
 SPEED_LIMIT = 0.44704
 MIN_SLOW_SECONDS = 30
 EDGE_MARGIN = 30

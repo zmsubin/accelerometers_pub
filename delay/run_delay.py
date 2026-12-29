@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import muni_delay as md
 
 MIN_LINE_EXPOSURE = 300  # metres; excludes very short corridor fragments from line averages
+M_PER_MI = 1609.344 # m per mile
 
 
 def main():
@@ -108,7 +109,7 @@ def main():
         segments["n_trips"] > 0, segments["total_delay_min"] / segments["n_trips"], np.nan
     )
     segments["mean_delay_min_per_trip_per_mi"] = (
-        segments["mean_delay_min_per_trip"] / (segments["segment_length_m"] / 1609.344)
+        segments["mean_delay_min_per_trip"] / (segments["segment_length_m"] / M_PER_MI)
     )
     segments.loc[segments["n_trips"] == 0, "mean_delay_min_per_trip_per_mi"] = np.nan
 
@@ -125,7 +126,7 @@ def main():
         if t.empty:
             continue
         total_min = e["duration_s"].sum() / 60
-        exposure_mi = t["exposure_distance_m"].sum() / 1609.344
+        exposure_mi = t["exposure_distance_m"].sum() / M_PER_MI
         n_with_delay = e.loc[e["duration_s"] > 0, "trip_id"].nunique()
         line_rows.append({
             "line": label,

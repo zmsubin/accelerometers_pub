@@ -28,7 +28,7 @@ RATE_BINS = [
     (8.0, "#f03b20", "5–8"),
     (np.inf, "#bd0026", ">8"),
 ]
-ZERO_COLOR = "#d9d9d9"
+ZERO_COLOR = "#e4fff9" #Swap to light blue-green; "#d9d9d9" Gray is too similar to background streets on map
 
 
 def rate_color(value):
@@ -210,7 +210,7 @@ def plot_static_map(seg):
 
     handles = [Patch(facecolor=ZERO_COLOR, label="0")]
     handles += [Patch(facecolor=color, label=label) for _, color, label in RATE_BINS]
-    ax.legend(handles=handles, title="Minutes per trip per mile", loc="lower right",
+    ax.legend(handles=handles, title="Delay min. per trip per mi.", loc="lower right",
               frameon=True, fontsize=8, title_fontsize=8)
     ax.set_aspect("equal")
     ax.set_xticks([])
@@ -285,7 +285,7 @@ if (lines.length) map.fitBounds(L.featureGroup(lines).getBounds().pad(0.12));
 """
     css = (Path(__file__).resolve().parent / "assets" / "leaflet.css").read_text()
     js = (Path(__file__).resolve().parent / "assets" / "leaflet.js").read_text()
-    legend = '<div class="legend"><b>Minutes per trip per mile</b><br>'
+    legend = '<div class="legend"><b>Delay min. per trip per mi.</b><br>'
     legend += f'<span class="swatch" style="background:{ZERO_COLOR}"></span>0<br>'
     for _, color, label in RATE_BINS:
         legend += f'<span class="swatch" style="background:{color}"></span>{label}<br>'
